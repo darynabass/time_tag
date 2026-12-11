@@ -1,87 +1,59 @@
 """
-Діалог «Видалення працівника» — підтвердження.
+Діалог «Видалення працівника» (SCRUM-5): деактивація через EmployeeService.
 """
 
 import customtkinter as ctk
 
+from services.employees import EmployeeError, EmployeeService
+
 
 class DeleteEmployeeDialog(ctk.CTkToplevel):
-    """Модальне вікно підтвердження видалення."""
+    """Модальне вікно підтвердження деактивації."""
 
-    def __init__(self, parent, name: str):
+    def __init__(self, parent, employee: dict):
         super().__init__(parent)
+        self._employee = employee
 
         self.title("Видалення працівника")
-        self.geometry("440x300")
+        self.geometry("440x340")
         self.resizable(False, False)
-
         self.transient(parent)
-        self.grab_set()
-
         self.configure(fg_color="#fdf3f3")
 
-        # ---- Іконка ----
-        ctk.CTkLabel(
-            self,
-            text="⚠️",
-            font=ctk.CTkFont(size=52),
-        ).pack(pady=(25, 8))
+        ctk.CTkLabel(self, text="⚠️", font=ctk.CTkFont(size=52)).pack(pady=(25, 8))
+        ctk.CTkLabel(self, text="Видалити працівника?",
+                     font=ctk.CTkFont(size=20, weight="bold"), text_color="#b3261e").pack()
+        ctk.CTkLabel(self,
+                     text=f"Обліковий запис «{employee['full_name']}» буде деактивовано,\n"
+                          "усі його картки — вимкнено.",
+                     font=ctk.CTkFont(size=13), text_color="#444444",
+                     justify="center").pack(pady=(8, 6))
+        ctk.CTkLabel(self, text="Історія відвідувань збережеться.",
+                     font=ctk.CTkFont(size=12), text_color="#8f1d16").pack()
 
-        # ---- Заголовок ----
-        ctk.CTkLabel(
-            self,
-            text="Видалити працівника?",
-            font=ctk.CTkFont(size=20, weight="bold"),
-            text_color="#b3261e",
-        ).pack()
+        self._error_label = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=12),
+                                         text_color="#b3261e", wraplength=380)
+        self._error_label.pack(pady=(6, 0))
 
-        # ---- Текст ----
-        ctk.CTkLabel(
-            self,
-            text=f"Ви дійсно хочете видалити працівника\n«{name}»?",
-            font=ctk.CTkFont(size=13),
-            text_color="#444444",
-            justify="center",
-        ).pack(pady=(8, 6))
-
-        ctk.CTkLabel(
-            self,
-            text="Цю дію неможливо буде скасувати.",
-            font=ctk.CTkFont(size=12),
-            text_color="#8f1d16",
-        ).pack()
-
-        # ---- Кнопки ----
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(fill="x", padx=30, pady=(20, 20))
-
-        ctk.CTkButton(
-            buttons,
-            text="Скасувати",
-            width=180,
-            height=40,
-            corner_radius=8,
-            fg_color="#e1e7f0",
-            hover_color="#d0d8e5",
-            text_color="#1f2a44",
-            command=self.destroy,
-        ).pack(side="left")
-
-        ctk.CTkButton(
-            buttons,
-            text="Видалити",
-            width=180,
-            height=40,
-            corner_radius=8,
-            fg_color="#b3261e",
-            hover_color="#8f1d16",
-            command=lambda: self._on_confirm(name),
-        ).pack(side="right")
+        buttons.pack(fill="x", padx=30, pady=(16, 20))
+        ctk.CTkButton(buttons, text="Скасувати", width=180, height=40, corner_radius=8,
+                      fg_color="#e1e7f0", hover_color="#d0d8e5", text_color="#1f2a44",
+                      command=self.destroy).pack(side="left")
+        ctk.CTkButton(buttons, text="Видалити", width=180, height=40, corner_radius=8,
+                      fg_color="#b3261e", hover_color="#8f1d16",
+                      command=self._on_confirm).pack(side="right")
 
         self._center_on_parent(parent)
+        self.wait_visibility()
+        self.grab_set()
 
-    def _on_confirm(self, name: str):
-        print(f"[debug] Видалення працівника: '{name}'")
+    def _on_confirm(self):
+        try:
+            EmployeeService().deactivate_employee(self._employee["id"])
+        except EmployeeError as error:
+            self._error_label.configure(text=str(error))
+            return
         self.destroy()
 
     def _center_on_parent(self, parent):

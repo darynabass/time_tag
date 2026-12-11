@@ -8,7 +8,6 @@ import customtkinter as ctk
 from ui.dialogs.add_employee_dialog import AddEmployeeDialog
 from ui.dialogs.edit_employee_dialog import EditEmployeeDialog
 from ui.dialogs.delete_employee_dialog import DeleteEmployeeDialog
-from ui.dialogs.select_employee_dialog import SelectEmployeeDialog
 from ui.dialogs.manual_note_dialog import ManualNoteDialog
 from services.check_admin import (
     AdminAccessError,
@@ -20,6 +19,9 @@ from services.check_admin import (
 
 class AdminPage(ctk.CTkFrame):
     """Сторінка адміністратора."""
+
+    # Фейковий працівник для тестування «Редагувати» та «Видалити»
+    SAMPLE_EMPLOYEE = "Іваненко О.С."
 
     def __init__(self, master, rfid_controller):
         super().__init__(master, corner_radius=0, fg_color="white")
@@ -225,7 +227,7 @@ class AdminPage(ctk.CTkFrame):
 
         ctk.CTkLabel(
             body,
-            text="Оберіть дію для керування обліковими записами працівників.",
+            text="Оберіть дію. Усі операції поки що працюють без реального бекенду.",
             font=ctk.CTkFont(size=13),
             text_color="#667085",
             justify="left",
@@ -265,6 +267,7 @@ class AdminPage(ctk.CTkFrame):
             self._refresh_login_mode()
             self._start_rfid_polling()
 
+
     def on_hide(self):
         """Зупиняє зчитування, коли користувач залишає сторінку."""
         if self._poll_job is not None:
@@ -272,6 +275,7 @@ class AdminPage(ctk.CTkFrame):
             self._poll_job = None
 
         self.rfid_controller.stop()
+
 
     def _start_rfid_polling(self):
         """Запускає зчитувач і перевірку карток."""
@@ -283,6 +287,7 @@ class AdminPage(ctk.CTkFrame):
             self._poll_card()
         except RuntimeError as exc:
             print(f"Помилка RFID: {exc}")
+
 
     def _poll_card(self):
         """Перевіряє, чи була піднесена картка."""
@@ -401,24 +406,14 @@ class AdminPage(ctk.CTkFrame):
         )
 
     def _open_edit_dialog(self):
-        SelectEmployeeDialog(
+        EditEmployeeDialog(
             self._get_parent_window(),
-            title="Редагування — оберіть працівника",
-            on_select=lambda emp: EditEmployeeDialog(self._get_parent_window(), emp),
+            name=self.SAMPLE_EMPLOYEE,
+            status="На роботі",
         )
 
     def _open_delete_dialog(self):
-        SelectEmployeeDialog(
-            self._get_parent_window(),
-            title="Видалення — оберіть працівника",
-            on_select=lambda emp: DeleteEmployeeDialog(self._get_parent_window(), emp),
-        )
+        DeleteEmployeeDialog(self._get_parent_window(), name=self.SAMPLE_EMPLOYEE)
 
     def _open_manual_note_dialog(self):
-        SelectEmployeeDialog(
-            self._get_parent_window(),
-            title="Ручна відмітка — оберіть працівника",
-            on_select=lambda emp: ManualNoteDialog(
-                self._get_parent_window(), employee_name=emp["full_name"]
-            ),
-        )
+        ManualNoteDialog(self._get_parent_window(), employee_name=self.SAMPLE_EMPLOYEE)

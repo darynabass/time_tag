@@ -23,8 +23,8 @@ TimeTag/
 │   ├── controllers/
 │   │   ├── reports_controller.py
 │   │   └── rfid_controller.py
+│   ├── attendance.py
 │   ├── check_admin.py
-│   ├── cli.py
 │   ├── employees.py
 │   └── rfid_reading.py
 ├── ui/
@@ -42,12 +42,13 @@ TimeTag/
 │   ├── main_window.py
 │   └── sidebar.py
 ├── main.py
+├── config.py
 ├── .gitignore
 ├── README.md
 ├── run.bat
 ├── setup.bat
 ├── requirements.txt
-└──  setup.bat
+└── 
 ```
 
 ## Getting Started

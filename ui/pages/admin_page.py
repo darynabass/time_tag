@@ -16,6 +16,7 @@ from services.check_admin import (
     create_first_admin,
     has_usable_admin,
 )
+from config import TEST_MODE
 
 
 class AdminPage(ctk.CTkFrame):
@@ -73,17 +74,27 @@ class AdminPage(ctk.CTkFrame):
 
         # Зчитувач працює як клавіатура: «набирає» UID картки й натискає Enter.
         # Тому достатньо, щоб це поле було у фокусі. UID приховано символами «•».
-        self._card_entry = ctk.CTkEntry(
-            box,
-            width=260,
-            height=40,
-            show="•",
-            justify="center",
-            placeholder_text="UID картки",
-        )
-        self._card_entry.pack()
-        self._card_entry.bind("<Return>", self._on_card_submitted)
-        self._card_entry.bind("<KP_Enter>", self._on_card_submitted)
+        if TEST_MODE:
+            self._card_entry = ctk.CTkEntry(
+                box,
+                width=260,
+                height=40,
+                show="•",
+                justify="center",
+                placeholder_text="UID картки",
+            )
+            self._card_entry.pack()
+            self._card_entry.bind("<Return>", self._on_card_submitted)
+            self._card_entry.bind("<KP_Enter>", self._on_card_submitted)
+
+            ctk.CTkButton(
+                box,
+                text="Увійти",
+                width=220,
+                height=40,
+                corner_radius=10,
+                command=self._on_card_submitted,
+            ).pack()
 
         self._login_error = ctk.CTkLabel(
             box,
@@ -93,15 +104,6 @@ class AdminPage(ctk.CTkFrame):
             wraplength=320,
         )
         self._login_error.pack(pady=(10, 10))
-
-        ctk.CTkButton(
-            box,
-            text="Увійти",
-            width=220,
-            height=40,
-            corner_radius=10,
-            command=self._on_card_submitted,
-        ).pack()
 
         self._setup_box = self._build_setup_box(view)
 
@@ -137,16 +139,18 @@ class AdminPage(ctk.CTkFrame):
         )
         self._setup_name_entry.pack()
         # Enter у полі ПІБ переносить фокус на поле картки.
-        self._setup_name_entry.bind(
-            "<Return>", lambda _e: self._setup_card_entry.focus_set())
+        if TEST_MODE:
+            self._setup_name_entry.bind(
+                "<Return>", lambda _e: self._setup_card_entry.focus_set())
 
-        self._setup_card_entry = ctk.CTkEntry(
-            box, width=300, height=40, justify="center",
-            placeholder_text="UID картки",
-        )
-        self._setup_card_entry.pack(pady=(10, 0))
-        self._setup_card_entry.bind("<Return>", self._on_setup_submitted)
-        self._setup_card_entry.bind("<KP_Enter>", self._on_setup_submitted)
+        if TEST_MODE:
+            self._setup_card_entry = ctk.CTkEntry(
+                box, width=300, height=40, justify="center",
+                placeholder_text="UID картки",
+            )
+            self._setup_card_entry.pack(pady=(10, 0))
+            self._setup_card_entry.bind("<Return>", self._on_setup_submitted)
+            self._setup_card_entry.bind("<KP_Enter>", self._on_setup_submitted)
 
         self._setup_error = ctk.CTkLabel(
             box,
@@ -157,14 +161,15 @@ class AdminPage(ctk.CTkFrame):
         )
         self._setup_error.pack(pady=(10, 10))
 
-        ctk.CTkButton(
-            box,
-            text="Створити адміністратора",
-            width=240,
-            height=40,
-            corner_radius=10,
-            command=self._on_setup_submitted,
-        ).pack()
+        if TEST_MODE:
+            ctk.CTkButton(
+                box,
+                text="Створити адміністратора",
+                width=240,
+                height=40,
+                corner_radius=10,
+                command=self._on_setup_submitted,
+            ).pack()
 
         return box
 
@@ -293,13 +298,20 @@ class AdminPage(ctk.CTkFrame):
 
         if uid:
             if self._setup_mode:
-                self._setup_card_entry.delete(0, "end")
-                self._setup_card_entry.insert(0, uid)
-                self._on_setup_submitted()
+                if TEST_MODE:
+                    self._setup_card_entry.delete(0, "end")
+                    self._setup_card_entry.insert(0, uid)
+                    self._on_setup_submitted()
+                else:
+                    self._on_setup_submitted(card_uid=uid)
+
             else:
-                self._card_entry.delete(0, "end")
-                self._card_entry.insert(0, uid)
-                self._on_card_submitted()
+                if TEST_MODE:
+                    self._card_entry.delete(0, "end")
+                    self._card_entry.insert(0, uid)
+                    self._on_card_submitted()
+                else:
+                    self._on_card_submitted(card_uid=uid)
 
         if not self._is_authorized:
             self._poll_job = self.after(100, self._poll_card)
@@ -309,7 +321,6 @@ class AdminPage(ctk.CTkFrame):
         try:
             setup_needed = not has_usable_admin()
         except AdminAccessError:
-            # База недоступна: покажемо звичайний вхід, помилка з'явиться при спробі входу.
             setup_needed = False
 
         self._setup_mode = setup_needed
@@ -321,7 +332,9 @@ class AdminPage(ctk.CTkFrame):
         else:
             self._setup_box.grid_forget()
             self._login_box.grid(row=0, column=0)
-            self._focus(self._card_entry)
+
+            if TEST_MODE:
+                self._focus(self._card_entry)
 
     def _focus(self, widget):
         # Невелика затримка: сторінка щойно піднята через tkraise().
@@ -344,24 +357,42 @@ class AdminPage(ctk.CTkFrame):
         self._login_view.grid_forget()
         self._panel_view.grid(row=0, column=0, sticky="nsew")
 
-    def _on_card_submitted(self, _event=None):
-        """Перевіряє UID картки з поля вводу й відкриває адмін-панель."""
-        card_uid = self._card_entry.get().strip()
-        self._card_entry.delete(0, "end")
+    def _on_card_submitted(self, _event=None, card_uid=None):
+        """Перевіряє UID картки й відкриває адмін-панель."""
+
+        if card_uid is None:
+            if not TEST_MODE:
+                return
+
+            card_uid = self._card_entry.get().strip()
+            self._card_entry.delete(0, "end")
 
         try:
             admin = check_admin_card(card_uid)
         except AdminAccessError as exc:
             self._login_error.configure(text=str(exc))
-            self._card_entry.focus_set()
+
+            if TEST_MODE:
+                self._card_entry.focus_set()
+
             return
 
         self._enter_panel(admin)
 
-    def _on_setup_submitted(self, _event=None):
+    def _on_setup_submitted(self, _event=None, card_uid=None):
         """Створює першого адміністратора й одразу входить у панель."""
+
         full_name = self._setup_name_entry.get().strip()
-        card_uid = self._setup_card_entry.get().strip()
+
+        if card_uid is None:
+            if not TEST_MODE:
+                self._setup_error.configure(
+                    text="Піднесіть картку до зчитувача."
+                )
+                return
+
+            card_uid = self._setup_card_entry.get().strip()
+            self._setup_card_entry.delete(0, "end")
 
         try:
             admin = create_first_admin(full_name, card_uid)
@@ -370,7 +401,7 @@ class AdminPage(ctk.CTkFrame):
             return
 
         self._setup_name_entry.delete(0, "end")
-        self._setup_card_entry.delete(0, "end")
+
         self._enter_panel(admin)
 
     def _on_logout(self):

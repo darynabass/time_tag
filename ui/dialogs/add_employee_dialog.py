@@ -7,6 +7,7 @@
 import customtkinter as ctk
 
 from services.employees import EmployeeError, EmployeeService
+from config import TEST_MODE
 
 
 class AddEmployeeDialog(ctk.CTkToplevel):
@@ -46,9 +47,10 @@ class AddEmployeeDialog(ctk.CTkToplevel):
                                         font=ctk.CTkFont(size=13), text_color="#667085")
         self._card_label.pack(pady=12)
 
-        self._uid_entry = ctk.CTkEntry(self, placeholder_text="або введіть UID вручну (необов'язково)",
-                                       width=420, height=38, corner_radius=8)
-        self._uid_entry.pack(padx=30, pady=(8, 0))
+        if TEST_MODE:
+            self._uid_entry = ctk.CTkEntry(self, placeholder_text="або введіть UID вручну (необов'язково)",
+                                        width=420, height=38, corner_radius=8)
+            self._uid_entry.pack(padx=30, pady=(8, 0))
 
         self._error_label = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=13),
                                          text_color="#b3261e", wraplength=420)
@@ -90,7 +92,7 @@ class AddEmployeeDialog(ctk.CTkToplevel):
 
     def _on_save(self):
         name = self._name_entry.get().strip()
-        uid = self._uid_entry.get().strip() or self._card_uid
+        uid = self._card_uid or self._uid_entry.get().strip()
         try:
             EmployeeService().add_employee(name, uid)
         except EmployeeError as error:

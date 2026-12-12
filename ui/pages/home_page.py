@@ -8,6 +8,7 @@ import customtkinter as ctk
 from services.attendance import AttendanceError, AttendanceService
 from ui.dialogs.success_dialog import SuccessDialog
 from ui.dialogs.error_dialog import ErrorDialog
+from config import TEST_MODE
 
 
 class HomePage(ctk.CTkFrame):
@@ -54,8 +55,9 @@ class HomePage(ctk.CTkFrame):
                                         font=ctk.CTkFont(size=14), text_color="gray")
         self.reader_hint.pack(pady=(5, 30))
 
-        ctk.CTkButton(center_box, text="Симулювати зчитування", width=220, height=40,
-                      corner_radius=10, command=self._on_simulate_scan).pack()
+        if TEST_MODE:
+            ctk.CTkButton(center_box, text="Симулювати зчитування", width=220, height=40,
+                          corner_radius=10, command=self._on_simulate_scan).pack()
 
         right = ctk.CTkFrame(self, fg_color="transparent")
         right.grid(row=0, column=1, sticky="nsew", padx=(20, 40), pady=40)

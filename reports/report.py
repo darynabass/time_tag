@@ -1,13 +1,13 @@
-"""Формування звіту відвідувань (backlog 1.6).
+"""Attendance report generation (backlog 1.6).
 
-Читає записи з таблиці attendance, підставляє ПІБ працівника, сортує за
-датою та часом і зберігає звіт у файл Excel (.xlsx) у вигляді табеля:
-по аркушу на місяць, дні місяця — рядки, а для кожного працівника три
-стовпці «Прихід / Вихід / Відпрацьовано». Графік роботи — з 9:00 до 18:00.
+Reads records from the attendance table, joins employee names, sorts them by
+date and time and saves the report to an Excel (.xlsx) file as a timesheet:
+one sheet per month, days of the month as rows and three columns per employee
+("Прихід / Вихід / Відпрацьовано"). Work schedule: from 9:00 to 18:00.
 
-Дата (work_date) та час (check_in / check_out) можуть бути збережені в різних
-поширених форматах: 2025-04-21, 21.04.2025, 08:55, 08:55:30,
-2025-04-21 08:55:30 — розпізнаються всі.
+Dates (work_date) and times (check_in / check_out) may be stored in several
+common formats: 2025-04-21, 21.04.2025, 08:55, 08:55:30, 2025-04-21 08:55:30.
+All of them are recognised.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from database.database import DATABASE_NAME
 REPORT_HEADERS = ("Дата", "Працівник", "Прихід", "Вихід", "Відпрацьовано")
 EMPTY_VALUE = "—"
 
-# Графік роботи: запізнення — прихід після WORK_START, ранній вихід — раніше
-# WORK_END, пізній вихід — після WORK_END.
+# Work schedule: a late arrival is a check-in after WORK_START, an early
+# leave is a check-out before WORK_END, a late leave is a check-out after WORK_END.
 WORK_START = time(9, 0)
 WORK_END = time(18, 0)
 
@@ -33,11 +33,11 @@ MONTH_NAMES = ("", "Січень", "Лютий", "Березень", "Квіте
 
 
 class ReportError(Exception):
-    """Помилка формування або збереження звіту; текст можна показувати користувачу."""
+    """Report creation or saving failed; the message is safe to show to the user."""
 
 
 # ----------------------------------------------------------------------
-#  Розбір дати й часу
+#  Date and time parsing
 # ----------------------------------------------------------------------
 def _parse_date(value) -> date | None:
     if not isinstance(value, str):
@@ -72,7 +72,7 @@ def _parse_time(value) -> time | None:
 
 
 def _worked_minutes(check_in: time | None, check_out: time | None) -> int | None:
-    """Повні хвилини між приходом і виходом; None, якщо запис неповний."""
+    """Whole minutes between check-in and check-out; None if the record is incomplete."""
     if check_in is None or check_out is None:
         return None
     start = datetime.combine(date.min, check_in.replace(second=0, microsecond=0))
@@ -96,7 +96,7 @@ def _show(raw, parsed, fmt: str) -> str:
 
 
 # ----------------------------------------------------------------------
-#  Дані звіту
+#  Report data
 # ----------------------------------------------------------------------
 def _build_row(employee_id: int, full_name: str, work_date, check_in, check_out) -> dict:
     day = _parse_date(work_date)
@@ -105,13 +105,13 @@ def _build_row(employee_id: int, full_name: str, work_date, check_in, check_out)
     minutes = _worked_minutes(time_in, time_out)
     return {
         "employee_id": employee_id,
-        # Значення для відображення в таблиці.
+        # Values for display in the table.
         "date": _show(work_date, day, "%d.%m.%Y"),
         "name": full_name,
         "check_in": _show(check_in, time_in, "%H:%M"),
         "check_out": _show(check_out, time_out, "%H:%M"),
         "hours": _format_minutes(minutes),
-        # Розпізнані значення (для сортування та експорту).
+        # Parsed values (for sorting and export).
         "date_value": day,
         "check_in_value": time_in,
         "check_out_value": time_out,
@@ -121,14 +121,14 @@ def _build_row(employee_id: int, full_name: str, work_date, check_in, check_out)
 
 def get_report_rows(db_path: str | Path | None = None,
                     newest_first: bool = True) -> list[dict]:
-    """Повертає записи відвідувань, відсортовані за датою й часом приходу.
+    """Return attendance records sorted by date and check-in time.
 
     Args:
-        db_path: шлях до бази (за замовчуванням — TimeTag.db у корені проєкту).
-        newest_first: True — спочатку найновіші записи, False — найстаріші.
+        db_path: path to the database (defaults to TimeTag.db in the project root).
+        newest_first: True - newest records first, False - oldest first.
 
     Raises:
-        ReportError: якщо базу не знайдено або її не вдалося прочитати.
+        ReportError: if the database is missing or cannot be read.
     """
     path = Path(db_path) if db_path is not None else Path(DATABASE_NAME)
     if not path.is_file():
@@ -157,24 +157,41 @@ def get_report_rows(db_path: str | Path | None = None,
 
 
 # ----------------------------------------------------------------------
-#  Експорт в Excel
+#  Excel export
 # ----------------------------------------------------------------------
-def default_report_filename() -> str:
-    """Назва файлу звіту за замовчуванням, наприклад attendance_report_2025-04-21.xlsx."""
+def default_report_filename(year: int | None = None, month: int | None = None) -> str:
+    """Default report file name.
+
+    With a period: attendance_report_2025-04.xlsx; without: attendance_report_2025-04-21.xlsx
+    (today's date).
+    """
+    if year is not None and month is not None:
+        return f"attendance_report_{year}-{month:02d}.xlsx"
     return f"attendance_report_{date.today():%Y-%m-%d}.xlsx"
+
+
+def count_rows_by_month(rows: list[dict]) -> dict[tuple[int, int], int]:
+    """Return {(year, month): number of records}; records without a valid date are skipped."""
+    counts: dict[tuple[int, int], int] = {}
+    for row in rows:
+        day = row["date_value"]
+        if day is not None:
+            key = (day.year, day.month)
+            counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 _UA_ALPHABET = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
 
 
 def _alphabetical_key(name: str) -> list[int]:
-    """Ключ сортування за українським алфавітом (щоб «І» не потрапляло після «Я»)."""
+    """Sort key following the Ukrainian alphabet (so that 'І' does not sort after 'Я')."""
     return [_UA_ALPHABET.find(ch) if ch in _UA_ALPHABET else 100 + ord(ch)
             for ch in name.casefold()]
 
 
 def _short_name(full_name: str) -> str:
-    """«Іваненко Олександр Сергійович» -> «Іваненко О.С.»."""
+    """Shorten a full name: 'Іваненко Олександр Сергійович' -> 'Іваненко О.С.'."""
     parts = full_name.split()
     if len(parts) < 2:
         return full_name
@@ -183,10 +200,11 @@ def _short_name(full_name: str) -> str:
 
 
 def _group_by_month(rows: list[dict]) -> dict:
-    """{(рік, місяць): {id працівника: {"name": ..., "days": {день: [прихід, вихід]}}}}.
+    """Group records as {(year, month): {employee id: {"name": ..., "days": {day: [check-in, check-out]}}}}.
 
-    Якщо за день кілька записів — береться найраніший прихід і найпізніший вихід.
-    Записи з нерозпізнаною датою в табель не потрапляють.
+    If there are several records for one day, the earliest check-in and the
+    latest check-out are used. Records with an unparseable date are left out
+    of the timesheet.
     """
     months: dict = {}
     for row in rows:
@@ -209,7 +227,7 @@ def _group_by_month(rows: list[dict]) -> dict:
 
 
 def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
-    """Малює табель одного місяця: див. зразок «Графік.xls»."""
+    """Draw the timesheet of one month (modelled on the sample file "Графік.xls")."""
     from openpyxl.formatting.rule import FormulaRule
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
@@ -223,7 +241,7 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
 
     ordered = sorted(employees.values(), key=lambda e: _alphabetical_key(e["name"]))
     names = [_short_name(e["name"]) for e in ordered]
-    for index, name in enumerate(names):  # однакові скорочення — повні ПІБ
+    for index, name in enumerate(names):  # identical short names fall back to full names
         if names.count(name) > 1:
             names[index] = ordered[index]["name"]
 
@@ -250,7 +268,7 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
         c_out, c_work = c_in + 1, c_in + 2
         col_in, col_out, col_work = (get_column_letter(c) for c in (c_in, c_out, c_work))
 
-        # Шапка: ім'я (об'єднане на три стовпці) і підписи стовпців.
+        # Header: employee name (merged across three columns) and column titles.
         ws.cell(1, c_in, names[group]).font = font_bold
         ws.cell(1, c_in).alignment = center
         ws.merge_cells(start_row=1, start_column=c_in, end_row=1, end_column=c_work)
@@ -258,7 +276,7 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
             cell = ws.cell(2, c_in + offset, title)
             cell.font, cell.alignment = font_small, center
 
-        # Дні місяця.
+        # Days of the month.
         for day in range(1, days_in_month + 1):
             row = first_row + day - 1
             record = employee["days"].get(day)
@@ -276,7 +294,8 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
                     cell.fill = fill
             work.fill = fill_work
 
-        # Підсумки під таблицею: мітка з'єднана на «Прихід»+«Вихід», значення — у третьому стовпці.
+        # Summary rows under the table: the label is merged over the check-in and
+        # check-out columns, the value goes into the third column.
         summary = (
             (total_row, "Разом за місяць:", f"=SUM({col_work}{first_row}:{col_work}{last_row})", "[h]:mm"),
             (late_row, "Всього запізнень:",
@@ -296,7 +315,8 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
             value = ws.cell(row, c_work, formula)
             value.number_format, value.font, value.alignment = number_format, font_bold, center
 
-        # Жовтий: прихід після 9:00, вихід раніше або пізніше 18:00 (оновлюється при правках).
+        # Yellow: check-in after 9:00, check-out before or after 18:00. This is
+        # conditional formatting, so it follows manual edits of the times.
         ws.conditional_formatting.add(
             f"{col_in}{first_row}:{col_in}{last_row}",
             FormulaRule(formula=[f"AND(ISNUMBER({col_in}{first_row}),{col_in}{first_row}>{start})"],
@@ -307,7 +327,7 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
                                  f"OR({col_out}{first_row}<{end},{col_out}{first_row}>{end}))"],
                         fill=yellow))
 
-        # Рамки: тонка сітка, товста рамка навколо блоку працівника.
+        # Borders: thin grid, medium frame around each employee block.
         thin, thick = Side(style="thin"), Side(style="medium")
         for row in range(1, over_row + 1):
             for column in (c_in, c_out, c_work):
@@ -339,14 +359,20 @@ def _write_month_sheet(ws, year: int, month: int, employees: dict) -> None:
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
 
 
-def export_to_excel(rows: list[dict], file_path: str | Path) -> str:
-    """Зберігає звіт у файл .xlsx і повертає шлях до збереженого файлу.
+def export_to_excel(rows: list[dict], file_path: str | Path,
+                    period: tuple[int, int] | None = None) -> str:
+    """Save the report to an .xlsx file and return the path of the saved file.
 
-    На кожен місяць — окремий аркуш (спочатку найновіший) у вигляді табеля.
+    Each month gets its own sheet (the newest first) laid out as a timesheet.
+
+    Args:
+        rows: records returned by get_report_rows().
+        file_path: where to save the file (".xlsx" is added if missing).
+        period: optional (year, month); only that month is exported.
 
     Raises:
-        ReportError: немає даних, не встановлено openpyxl або файл не вдалося
-            зберегти (наприклад, він відкритий в Excel).
+        ReportError: no data (or none for the period), openpyxl is not installed,
+            or the file cannot be saved (for example, it is open in Excel).
     """
     if not rows:
         raise ReportError("Немає даних для експорту.")
@@ -362,6 +388,10 @@ def export_to_excel(rows: list[dict], file_path: str | Path) -> str:
     months = _group_by_month(rows)
     if not months:
         raise ReportError("У записах немає коректних дат — звіт не можна сформувати.")
+    if period is not None:
+        if period not in months:
+            raise ReportError("За обраний період немає записів.")
+        months = {period: months[period]}
 
     path = Path(file_path)
     if path.suffix.lower() != ".xlsx":

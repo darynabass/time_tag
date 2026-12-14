@@ -8,7 +8,9 @@ import customtkinter as ctk
 from services.attendance import AttendanceError, AttendanceService
 from ui.dialogs.success_dialog import SuccessDialog
 from ui.dialogs.error_dialog import ErrorDialog
+from ui.dialogs.confirm_checkout_dialog import ConfirmCheckoutDialog
 from config import TEST_MODE
+from ui.dialogs.simulate_scan_dialog import SimulateScanDialog
 
 
 class HomePage(ctk.CTkFrame):
@@ -112,7 +114,6 @@ class HomePage(ctk.CTkFrame):
                          text_color=color).pack(side="right", padx=(0, 12))
 
     def _process_uid(self, uid):
-        """Реєструє прихід/вихід у БД (SCRUM-6) з контролем відхилень (SCRUM-11)."""
         root = self.winfo_toplevel()
         try:
             result = self._attendance.process_card(uid)
@@ -120,16 +121,36 @@ class HomePage(ctk.CTkFrame):
             ErrorDialog(parent=root, message=str(error))
             return
 
+        # Якщо це вихід — показуємо підтвердження
+        if result.get("event") == "Вихід":
+            ConfirmCheckoutDialog(
+                parent=root,
+                name=result["name"],
+                on_confirm=lambda: self._finish_checkout(result),
+            )
+            return
+
+        self._finish_event(result)
+
+    def _finish_event(self, result):
+        """Показує успішне вікно й оновлює список подій."""
         self._events = self._load_events()
         self._render_events()
 
-        SuccessDialog(parent=root, name=result["name"],
-                      status=result["status"], time=result["time"])
+        SuccessDialog(
+            parent=self.winfo_toplevel(),
+            name=result["name"],
+            status=result["status"],
+            time=result["time"],
+        )
+
+    def _finish_checkout(self, result):
+        """Викликається після підтвердження виходу."""
+        self._finish_event(result)
 
     def _on_simulate_scan(self):
-        """Ручне введення UID — реальна реєстрація без зчитувача."""
-        dialog = ctk.CTkInputDialog(text="Введіть UID картки (напр. CARD001):",
-                                    title="Симуляція зчитування")
+        """Manual UID entry — real registration without a physical reader."""
+        dialog = SimulateScanDialog(self.winfo_toplevel())
         uid = dialog.get_input()
         if uid and uid.strip():
             self._process_uid(uid.strip())

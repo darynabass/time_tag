@@ -1,15 +1,17 @@
 """
-Сторінка «Адмін-панель».
-Має два стани: екран входу та панель після авторизації.
+Admin panel page.
+Has two states: login screen and authenticated panel.
 """
 
 import customtkinter as ctk
+from tkinter import ttk
 
 from ui.dialogs.add_employee_dialog import AddEmployeeDialog
 from ui.dialogs.edit_employee_dialog import EditEmployeeDialog
 from ui.dialogs.delete_employee_dialog import DeleteEmployeeDialog
 from ui.dialogs.select_employee_dialog import SelectEmployeeDialog
 from ui.dialogs.manual_note_dialog import ManualNoteDialog
+from services.employees import EmployeeError, EmployeeService
 from services.check_admin import (
     AdminAccessError,
     check_admin_card,
@@ -20,7 +22,7 @@ from config import TEST_MODE
 
 
 class AdminPage(ctk.CTkFrame):
-    """Сторінка адміністратора."""
+    """Administrator page."""
 
     def __init__(self, master, rfid_controller):
         super().__init__(master, corner_radius=0, fg_color="white")
@@ -31,9 +33,6 @@ class AdminPage(ctk.CTkFrame):
         self._admin = None
         self._setup_mode = False
 
-        self._is_authorized = False
-        self._admin = None  # дані адміністратора після входу
-
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
@@ -43,7 +42,7 @@ class AdminPage(ctk.CTkFrame):
         self._login_view.grid(row=0, column=0, sticky="nsew")
 
     # ------------------------------------------------------------------
-    #  Екран входу
+    #  Login screen
     # ------------------------------------------------------------------
     def _build_login_view(self) -> ctk.CTkFrame:
         view = ctk.CTkFrame(self, fg_color="transparent")
@@ -72,8 +71,7 @@ class AdminPage(ctk.CTkFrame):
             text_color="gray",
         ).pack(pady=(5, 30))
 
-        # Зчитувач працює як клавіатура: «набирає» UID картки й натискає Enter.
-        # Тому достатньо, щоб це поле було у фокусі. UID приховано символами «•».
+        # In test mode, allow manual UID entry to simulate a card scan.
         if TEST_MODE:
             self._card_entry = ctk.CTkEntry(
                 box,
@@ -110,7 +108,7 @@ class AdminPage(ctk.CTkFrame):
         return view
 
     def _build_setup_box(self, view) -> ctk.CTkFrame:
-        """Форма створення першого адміністратора (показується, поки його немає)."""
+        """Form for creating the first administrator (shown while none exists)."""
         box = ctk.CTkFrame(view, fg_color="transparent")
 
         ctk.CTkLabel(
@@ -138,7 +136,8 @@ class AdminPage(ctk.CTkFrame):
             placeholder_text="ПІБ адміністратора",
         )
         self._setup_name_entry.pack()
-        # Enter у полі ПІБ переносить фокус на поле картки.
+
+        # Pressing Enter in the name field moves focus to the card field.
         if TEST_MODE:
             self._setup_name_entry.bind(
                 "<Return>", lambda _e: self._setup_card_entry.focus_set())
@@ -174,14 +173,14 @@ class AdminPage(ctk.CTkFrame):
         return box
 
     # ------------------------------------------------------------------
-    #  Панель адміністратора
+    #  Admin panel
     # ------------------------------------------------------------------
     def _build_panel_view(self) -> ctk.CTkFrame:
         view = ctk.CTkFrame(self, fg_color="transparent")
         view.grid_columnconfigure(0, weight=1)
         view.grid_rowconfigure(1, weight=1)
 
-        # Заголовок
+        # Header
         header = ctk.CTkFrame(view, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=40, pady=(30, 20))
         header.grid_columnconfigure(0, weight=1)
@@ -212,7 +211,7 @@ class AdminPage(ctk.CTkFrame):
             command=self._on_logout,
         ).grid(row=0, column=1, sticky="e")
 
-        # Тіло
+        # Main body
         body = ctk.CTkFrame(
             view, fg_color="#f4f7fb",
             corner_radius=12,
@@ -236,10 +235,10 @@ class AdminPage(ctk.CTkFrame):
             justify="left",
         ).grid(row=1, column=0, padx=25, pady=(0, 20), sticky="w")
 
+        # Action buttons
         actions_frame = ctk.CTkFrame(body, fg_color="transparent")
-        actions_frame.grid(row=2, column=0, padx=25, pady=(0, 25), sticky="w")
+        actions_frame.grid(row=2, column=0, padx=25, pady=(0, 20), sticky="w")
 
-        # Прив'язуємо кожну кнопку до свого методу
         buttons = [
             ("➕ Додати працівника", self._open_add_dialog),
             ("✏️ Редагувати",       self._open_edit_dialog),
@@ -259,19 +258,75 @@ class AdminPage(ctk.CTkFrame):
                 command=handler,
             ).pack(side="left", padx=(0, 8))
 
+        # Employees table
+        table_frame = ctk.CTkFrame(
+            body, fg_color="#ffffff", corner_radius=10,
+            border_width=1, border_color="#e1e7f0",
+        )
+        table_frame.grid(row=3, column=0, padx=25, pady=(0, 25), sticky="nsew")
+        body.grid_rowconfigure(3, weight=1)
+        table_frame.grid_columnconfigure(0, weight=1)
+        table_frame.grid_rowconfigure(0, weight=1)
+
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(
+            "Admin.Treeview",
+            background="#ffffff", fieldbackground="#ffffff",
+            foreground="#222222", borderwidth=0,
+            rowheight=34, font=("Segoe UI", 11),
+        )
+        style.configure(
+            "Admin.Treeview.Heading",
+            background="#f4f7fb", foreground="#1f2a44",
+            font=("Segoe UI", 11, "bold"),
+            relief="flat", padding=(8, 8),
+        )
+        style.map(
+            "Admin.Treeview",
+            background=[("selected", "#dbe7ff")],
+            foreground=[("selected", "#1f2a44")],
+        )
+
+        self._tree = ttk.Treeview(
+            table_frame,
+            columns=("id", "name", "role", "status"),
+            show="headings",
+            style="Admin.Treeview",
+            selectmode="browse",
+        )
+
+        columns = (
+            ("id", "ID працівника", 100),
+            ("name", "Ім'я", 260),
+            ("role", "Роль", 120),
+            ("status", "Статус на роботі/відсутній", 220),
+        )
+        for key, title, width in columns:
+            self._tree.heading(key, text=title, anchor="w")
+            self._tree.column(key, width=width, anchor="w", stretch=True)
+
+        scrollbar = ctk.CTkScrollbar(table_frame, command=self._tree.yview)
+        self._tree.configure(yscrollcommand=scrollbar.set)
+
+        self._tree.grid(row=0, column=0, sticky="nsew", padx=(10, 0), pady=10)
+        scrollbar.grid(row=0, column=1, sticky="ns", padx=(4, 8), pady=10)
+
+        self._employees_cache = {}
+
         return view
 
     # ------------------------------------------------------------------
-    #  Перемикання станів
+    #  State switching
     # ------------------------------------------------------------------
     def on_show(self):
-        """Викликається головним вікном при відкритті сторінки."""
+        """Called by the main window when the page becomes visible."""
         if not self._is_authorized:
             self._refresh_login_mode()
             self._start_rfid_polling()
 
     def on_hide(self):
-        """Зупиняє зчитування, коли користувач залишає сторінку."""
+        """Stops card polling when the user leaves the page."""
         if self._poll_job is not None:
             self.after_cancel(self._poll_job)
             self._poll_job = None
@@ -279,7 +334,7 @@ class AdminPage(ctk.CTkFrame):
         self.rfid_controller.stop()
 
     def _start_rfid_polling(self):
-        """Запускає зчитувач і перевірку карток."""
+        """Starts the RFID reader and card polling loop."""
         if self._poll_job is not None:
             return
 
@@ -290,7 +345,7 @@ class AdminPage(ctk.CTkFrame):
             print(f"Помилка RFID: {exc}")
 
     def _poll_card(self):
-        """Перевіряє, чи була піднесена картка."""
+        """Checks whether a card has been presented."""
         if self._is_authorized:
             return
 
@@ -304,7 +359,6 @@ class AdminPage(ctk.CTkFrame):
                     self._on_setup_submitted()
                 else:
                     self._on_setup_submitted(card_uid=uid)
-
             else:
                 if TEST_MODE:
                     self._card_entry.delete(0, "end")
@@ -317,7 +371,7 @@ class AdminPage(ctk.CTkFrame):
             self._poll_job = self.after(100, self._poll_card)
 
     def _refresh_login_mode(self):
-        """Показує звичайний вхід або (якщо адміністратора ще немає) форму створення."""
+        """Shows either the regular login or the first-admin setup form."""
         try:
             setup_needed = not has_usable_admin()
         except AdminAccessError:
@@ -337,11 +391,11 @@ class AdminPage(ctk.CTkFrame):
                 self._focus(self._card_entry)
 
     def _focus(self, widget):
-        # Невелика затримка: сторінка щойно піднята через tkraise().
+        # Small delay because the page was just raised with tkraise().
         self.after(50, widget.focus_set)
 
     def _enter_panel(self, admin: dict):
-        """Відкриває адмін-панель після успішної авторизації."""
+        """Opens the admin panel after successful authorization."""
         self._admin = admin
         self._is_authorized = True
 
@@ -356,10 +410,10 @@ class AdminPage(ctk.CTkFrame):
         self._admin_label.configure(text=f"Адміністратор: {admin['full_name']}")
         self._login_view.grid_forget()
         self._panel_view.grid(row=0, column=0, sticky="nsew")
+        self._load_employees_table()
 
     def _on_card_submitted(self, _event=None, card_uid=None):
-        """Перевіряє UID картки й відкриває адмін-панель."""
-
+        """Validates the card UID and opens the admin panel."""
         if card_uid is None:
             if not TEST_MODE:
                 return
@@ -380,8 +434,7 @@ class AdminPage(ctk.CTkFrame):
         self._enter_panel(admin)
 
     def _on_setup_submitted(self, _event=None, card_uid=None):
-        """Створює першого адміністратора й одразу входить у панель."""
-
+        """Creates the first administrator and enters the panel."""
         full_name = self._setup_name_entry.get().strip()
 
         if card_uid is None:
@@ -415,41 +468,73 @@ class AdminPage(ctk.CTkFrame):
         self._start_rfid_polling()
 
     # ------------------------------------------------------------------
-    #  Відкриття діалогів
+    #  Table helpers
+    # ------------------------------------------------------------------
+    def _load_employees_table(self):
+        """Loads employees into the admin table."""
+        self._tree.delete(*self._tree.get_children())
+        self._employees_cache = {}
+
+        try:
+            employees = EmployeeService().list_employees()
+        except EmployeeError:
+            return
+
+        for emp in employees:
+            role_label = "Адмін" if emp["role"] == "admin" else "Працівник"
+            work_status = "На роботі" if emp["work_status"] == "present" else "Відсутній"
+            iid = self._tree.insert(
+                "", "end",
+                values=(emp["id"], emp["full_name"], role_label, work_status),
+            )
+            self._employees_cache[iid] = emp
+
+    def _get_selected_employee(self):
+        """Returns the currently selected employee dict, or None."""
+        selection = self._tree.selection()
+        if not selection:
+            return None
+        return self._employees_cache.get(selection[0])
+
+    # ------------------------------------------------------------------
+    #  Dialog openers
     # ------------------------------------------------------------------
     def _get_parent_window(self):
-        """
-        Повертає кореневе вікно (MainWindow) для центрування діалогів.
-        ВАЖЛИВО: назва НЕ '_root' — щоб не конфліктувати з внутрішнім
-        методом customtkinter.
-        """
+        """Return root window (MainWindow) for centering dialogs."""
         return self.winfo_toplevel()
 
     def _open_add_dialog(self):
-        AddEmployeeDialog(
+        dialog = AddEmployeeDialog(
             self._get_parent_window(),
-            self.rfid_controller
+            self.rfid_controller,
         )
+        self.wait_window(dialog)
+        self._load_employees_table()
 
     def _open_edit_dialog(self):
-        SelectEmployeeDialog(
-            self._get_parent_window(),
-            title="Редагування — оберіть працівника",
-            on_select=lambda emp: EditEmployeeDialog(self._get_parent_window(), emp),
-        )
+        emp = self._get_selected_employee()
+        if emp is None:
+            return
+        dialog = EditEmployeeDialog(self._get_parent_window(), emp)
+        self.wait_window(dialog)
+        self._load_employees_table()
 
     def _open_delete_dialog(self):
-        SelectEmployeeDialog(
-            self._get_parent_window(),
-            title="Видалення — оберіть працівника",
-            on_select=lambda emp: DeleteEmployeeDialog(self._get_parent_window(), emp),
-        )
+        """Open delete dialog for the employee selected in the table."""
+        emp = self._get_selected_employee()
+        if emp is None:
+            return
+        dialog = DeleteEmployeeDialog(self._get_parent_window(), emp)
+        self.wait_window(dialog)
+        self._load_employees_table()
 
     def _open_manual_note_dialog(self):
-        SelectEmployeeDialog(
+        """Open manual note dialog for the employee selected in the table."""
+        emp = self._get_selected_employee()
+        if emp is None:
+            return
+        ManualNoteDialog(
             self._get_parent_window(),
-            title="Ручна відмітка — оберіть працівника",
-            on_select=lambda emp: ManualNoteDialog(
-                self._get_parent_window(), employee_name=emp["full_name"]
-            ),
+            employee_id=emp["id"],
+            employee_name=emp["full_name"],
         )

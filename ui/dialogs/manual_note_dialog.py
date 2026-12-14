@@ -1,35 +1,269 @@
 """
-Діалог «Ручна відмітка» (тільки для адміністратора).
-Дозволяє вручну зафіксувати прихід/вихід працівника.
+Manual note dialog (admin only).
+Employee is selected in the admin table; this dialog only displays the name.
 """
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
 
 import customtkinter as ctk
 
 
-class ManualNoteDialog(ctk.CTkToplevel):
-    """Модальне вікно ручної відмітки."""
+class TimeSpinner(ctk.CTkFrame):
+    """Compact vertical-arrow time spinner in CustomTkinter style."""
 
-    def __init__(self, parent, employee_name: str):
+    def __init__(self, master, minimum: int, maximum: int, default: int = 0):
+        super().__init__(master, fg_color="transparent")
+
+        self._minimum = minimum
+        self._maximum = maximum
+        self._value = default
+
+        # Read-only display box
+        self._display = ctk.CTkEntry(
+            self,
+            width=44,
+            height=38,
+            corner_radius=8,
+            justify="center",
+            fg_color="#f4f7fb",
+            border_color="#d5dce8",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        self._display.pack(side="left")
+        self._update_display()
+
+        # Up / down buttons column
+        arrows = ctk.CTkFrame(self, fg_color="transparent")
+        arrows.pack(side="left", padx=(4, 0))
+
+        ctk.CTkButton(
+            arrows,
+            text="▲",
+            width=24,
+            height=17,
+            corner_radius=5,
+            fg_color="#eef3fa",
+            hover_color="#dbe7ff",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=9),
+            command=self._increment,
+        ).pack(pady=(0, 2))
+
+        ctk.CTkButton(
+            arrows,
+            text="▼",
+            width=24,
+            height=17,
+            corner_radius=5,
+            fg_color="#eef3fa",
+            hover_color="#dbe7ff",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=9),
+            command=self._decrement,
+        ).pack()
+
+    def _increment(self):
+        self._value += 1
+        if self._value > self._maximum:
+            self._value = self._minimum
+        self._update_display()
+
+    def _decrement(self):
+        self._value -= 1
+        if self._value < self._minimum:
+            self._value = self._maximum
+        self._update_display()
+
+    def _update_display(self):
+        self._display.configure(state="normal")
+        self._display.delete(0, "end")
+        self._display.insert(0, f"{self._value:02d}")
+        self._display.configure(state="disabled")
+
+    def get(self) -> str:
+        """Return the current value formatted as two digits."""
+        return f"{self._value:02d}"
+
+
+class CalendarPopup(ctk.CTkToplevel):
+    """Clean modal calendar popup for date selection."""
+
+    MONTHS_UK = (
+        "", "Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень",
+        "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень",
+    )
+
+    def __init__(self, parent, initial_date: date | None, on_select):
         super().__init__(parent)
+        self._on_select = on_select
 
-        self.title("Ручна відмітка")
-        self.geometry("480x420")
+        today = date.today()
+        base = initial_date or today
+        self._year = base.year
+        self._month = base.month
+        self._selected = initial_date
+
+        self.title("Вибір дати")
+        self.geometry("300x335")
         self.resizable(False, False)
-
         self.transient(parent)
         self.grab_set()
-
         self.configure(fg_color="#ffffff")
 
-        # ---- Заголовок ----
+        # Header: navigation arrows + month/year label
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=16, pady=(16, 10))
+
+        ctk.CTkButton(
+            header,
+            text="‹",
+            width=34,
+            height=34,
+            corner_radius=8,
+            fg_color="#eef3fa",
+            hover_color="#dbe7ff",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            command=lambda: self._shift_month(-1),
+        ).pack(side="left")
+
+        self._title = ctk.CTkLabel(
+            header,
+            text="",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color="#1f2a44",
+        )
+        self._title.pack(side="left", expand=True)
+
+        ctk.CTkButton(
+            header,
+            text="›",
+            width=34,
+            height=34,
+            corner_radius=8,
+            fg_color="#eef3fa",
+            hover_color="#dbe7ff",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            command=lambda: self._shift_month(1),
+        ).pack(side="right")
+
+        # Weekday headers
+        weekdays = ctk.CTkFrame(self, fg_color="transparent")
+        weekdays.pack(fill="x", padx=14, pady=(0, 4))
+        for col, name in enumerate(("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд")):
+            ctk.CTkLabel(
+                weekdays,
+                text=name,
+                width=34,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                text_color="#667085",
+            ).grid(row=0, column=col, padx=2)
+
+        # Days grid
+        self._grid = ctk.CTkFrame(self, fg_color="transparent")
+        self._grid.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+
+        self._render_days()
+        self._center_on_parent(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def _shift_month(self, delta: int):
+        month = self._month + delta
+        year = self._year
+        if month < 1:
+            month, year = 12, year - 1
+        elif month > 12:
+            month, year = 1, year + 1
+        self._month, self._year = month, year
+        self._render_days()
+
+    def _render_days(self):
+        for widget in self._grid.winfo_children():
+            widget.destroy()
+
+        self._title.configure(text=f"{self.MONTHS_UK[self._month]} {self._year}")
+
+        today = date.today()
+        for row, week in enumerate(
+            calendar.monthcalendar(self._year, self._month), start=0
+        ):
+            for col, day in enumerate(week):
+                if day == 0:
+                    continue
+
+                current = date(self._year, self._month, day)
+                is_selected = self._selected == current
+                is_today = current == today
+
+                if is_selected:
+                    fg_color = "#3B8ED0"
+                    hover_color = "#367BC0"
+                    text_color = "#ffffff"
+                elif is_today:
+                    fg_color = "#dbe7ff"
+                    hover_color = "#c9dcff"
+                    text_color = "#1f2a44"
+                else:
+                    fg_color = "transparent"
+                    hover_color = "#eef3fa"
+                    text_color = "#1f2a44"
+
+                ctk.CTkButton(
+                    self._grid,
+                    text=str(day),
+                    width=34,
+                    height=32,
+                    corner_radius=7,
+                    fg_color=fg_color,
+                    hover_color=hover_color,
+                    text_color=text_color,
+                    font=ctk.CTkFont(size=12, weight="bold" if is_selected else "normal"),
+                    command=lambda d=day: self._choose(d),
+                ).grid(row=row, column=col, padx=2, pady=2)
+
+    def _choose(self, day: int):
+        chosen = date(self._year, self._month, day)
+        self.destroy()
+        self._on_select(chosen)
+
+    def _center_on_parent(self, parent):
+        self.update_idletasks()
+        pw, ph = parent.winfo_width(), parent.winfo_height()
+        px, py = parent.winfo_x(), parent.winfo_y()
+        w, h = self.winfo_width(), self.winfo_height()
+        self.geometry(f"{w}x{h}+{px + (pw - w)//2}+{py + (ph - h)//2}")
+
+
+class ManualNoteDialog(ctk.CTkToplevel):
+    """Modal window for a manual check-in / check-out note."""
+
+    def __init__(self, parent, employee_id: int, employee_name: str):
+        super().__init__(parent)
+        self._employee_id = employee_id
+        self._employee_name = employee_name
+        self._selected_date: date | None = None
+
+        self.title("Ручна відмітка")
+        self.geometry("480x400")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.configure(fg_color="#ffffff")
+
+        # Header
         ctk.CTkLabel(
             self,
             text="🔁  Ручна відмітка",
             font=ctk.CTkFont(size=18, weight="bold"),
             text_color="#1f2a44",
-        ).pack(anchor="w", padx=30, pady=(25, 20))
+        ).pack(anchor="w", padx=30, pady=(22, 16))
 
-        # ---- Працівник ----
+        # Employee name (non-editable)
         ctk.CTkLabel(
             self,
             text="Працівник *",
@@ -38,55 +272,98 @@ class ManualNoteDialog(ctk.CTkToplevel):
         ).pack(anchor="w", padx=30, pady=(0, 5))
 
         self._name_entry = ctk.CTkEntry(
-            self, width=420, height=38, corner_radius=8,
+            self,
+            width=420,
+            height=38,
+            corner_radius=8,
+            fg_color="#f4f7fb",
+            border_color="#e1e7f0",
+            text_color="#667085",
         )
         self._name_entry.insert(0, employee_name)
+        self._name_entry.configure(state="disabled")
         self._name_entry.pack(padx=30)
 
-        # ---- Дата й час ----
+        # Date and time row
         ctk.CTkLabel(
             self,
             text="Дата та час",
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#1f2a44",
-        ).pack(anchor="w", padx=30, pady=(15, 5))
+        ).pack(anchor="w", padx=30, pady=(14, 5))
 
         dt_row = ctk.CTkFrame(self, fg_color="transparent")
         dt_row.pack(padx=30, fill="x")
 
-        self._date_entry = ctk.CTkEntry(
-            dt_row, placeholder_text="дд.мм.рррр", width=200, height=38,
+        # Date selector button (looks like an input with a calendar icon)
+        self._date_button = ctk.CTkButton(
+            dt_row,
+            text="📅   Оберіть дату",
+            width=230,
+            height=38,
             corner_radius=8,
+            fg_color="#eef3fa",
+            hover_color="#dbe7ff",
+            text_color="#1f2a44",
+            font=ctk.CTkFont(size=13),
+            anchor="w",
+            command=self._open_calendar,
         )
-        self._date_entry.pack(side="left")
+        self._date_button.pack(side="left")
 
-        self._time_entry = ctk.CTkEntry(
-            dt_row, placeholder_text="гг:хх", width=200, height=38,
-            corner_radius=8,
-        )
-        self._time_entry.pack(side="right")
+        # Time spinners
+        time_frame = ctk.CTkFrame(dt_row, fg_color="transparent")
+        time_frame.pack(side="right")
 
-        # ---- Тип події ----
+        self._hour_spin = TimeSpinner(time_frame, 0, 23, default=0)
+        self._hour_spin.pack(side="left")
+
+        ctk.CTkLabel(
+            time_frame,
+            text=":",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="#1f2a44",
+        ).pack(side="left", padx=4)
+
+        self._minute_spin = TimeSpinner(time_frame, 0, 59, default=0)
+        self._minute_spin.pack(side="left")
+
+        # Event type
         ctk.CTkLabel(
             self,
             text="Тип події",
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#1f2a44",
-        ).pack(anchor="w", padx=30, pady=(15, 5))
+        ).pack(anchor="w", padx=30, pady=(14, 5))
 
         self._event_var = ctk.StringVar(value="Прихід")
-        ctk.CTkSegmentedButton(
+        self._event_segment = ctk.CTkSegmentedButton(
             self,
             values=["Прихід", "Вихід"],
             variable=self._event_var,
-            width=420,
             height=38,
             corner_radius=8,
-        ).pack(padx=30)
+            font=ctk.CTkFont(size=13),
+            selected_color="#3B8ED0",
+            selected_hover_color="#367BC0",
+            unselected_color="#e1e7f0",
+            unselected_hover_color="#d0d8e5",
+            text_color="#1f2a44",
+        )
+        self._event_segment.pack(fill="x", padx=30)
 
-        # ---- Кнопки ----
+        # Inline validation message right above the buttons
+        self._error_label = ctk.CTkLabel(
+            self,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#b3261e",
+        )
+        self._error_label.pack(side="bottom", pady=(0, 6))
+
+        # Bottom action buttons (packed first to stay at the very bottom)
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(fill="x", padx=30, pady=(25, 20))
+        buttons.pack(side="bottom", fill="x", padx=30, pady=(0, 16))
 
         ctk.CTkButton(
             buttons,
@@ -109,30 +386,37 @@ class ManualNoteDialog(ctk.CTkToplevel):
             command=self._on_confirm,
         ).pack(side="right")
 
-        # ---- Підказка ----
-        ctk.CTkLabel(
+        # Inline validation message right above the buttons
+        self._error_label = ctk.CTkLabel(
             self,
-            text="Програма автоматично визначить, чи це прихід чи вихід,\n"
-                 "залежно від останнього запису працівника.",
-            font=ctk.CTkFont(size=11),
-            text_color="#667085",
-            justify="center",
-        ).pack(pady=(0, 10))
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#b3261e",
+        )
+        self._error_label.pack(side="bottom", pady=(0, 6))
 
-        self._center_on_parent(parent)
+    def _open_calendar(self):
+        """Open styled calendar popup."""
+        CalendarPopup(self, self._selected_date, self._on_date_selected)
+
+    def _on_date_selected(self, chosen: date):
+        self._selected_date = chosen
+        self._date_button.configure(text=f"📅   {chosen.strftime('%d.%m.%Y')}")
+        self._error_label.configure(text="")
 
     def _on_confirm(self):
-        name = self._name_entry.get().strip()
-        date = self._date_entry.get().strip()
-        time = self._time_entry.get().strip()
-        event = self._event_var.get()
-
-        if not name:
-            print("[debug] Працівник не вказаний")
+        if self._selected_date is None:
+            self._error_label.configure(text="Оберіть дату.")
             return
 
-        print(f"[debug] Ручна відмітка → '{name}', {date or '—'} {time or '—'}, "
-              f"подія='{event}'")
+        date_text = self._selected_date.strftime("%d.%m.%Y")
+        time_text = f"{self._hour_spin.get()}:{self._minute_spin.get()}"
+
+        print(
+            f"[manual] emp_id={self._employee_id}, "
+            f"date={date_text}, time={time_text}, "
+            f"event={self._event_var.get()}"
+        )
         self.destroy()
 
     def _center_on_parent(self, parent):

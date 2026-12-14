@@ -1,6 +1,5 @@
 """
-Модальне вікно успішної реєстрації.
-Показується після зчитування картки, якщо працівник знайдений.
+Modal success dialog shown after a card scan when the employee is found.
 """
 
 import customtkinter as ctk
@@ -8,9 +7,9 @@ import customtkinter as ctk
 
 class SuccessDialog(ctk.CTkToplevel):
     """
-    Діалог успіху.
+    Success dialog.
 
-    Використання:
+    Usage:
         SuccessDialog(
             parent=app,
             name="Іваненко О.С.",
@@ -23,24 +22,21 @@ class SuccessDialog(ctk.CTkToplevel):
         super().__init__(parent)
 
         self.title("Успішно")
-        self.geometry("420x340")
+        self.geometry("420x300")
         self.resizable(False, False)
 
-        # Модальне вікно: блокує взаємодію з головним, поки не закриють
+        # Modal window: blocks interaction with parent until closed
         self.transient(parent)
-        self.grab_set()
-
-        # Кольори
         self.configure(fg_color="#f4fbf6")
 
-        # --- Іконка ---
+        # Icon
         ctk.CTkLabel(
             self,
             text="✅",
-            font=ctk.CTkFont(size=56),
-        ).pack(pady=(25, 10))
+            font=ctk.CTkFont(size=54),
+        ).pack(pady=(20, 6))
 
-        # --- Заголовок ---
+        # Title
         ctk.CTkLabel(
             self,
             text="Успішно",
@@ -48,31 +44,32 @@ class SuccessDialog(ctk.CTkToplevel):
             text_color="#1f7a3d",
         ).pack()
 
-        # --- Деталі ---
+        # Details block
         details_frame = ctk.CTkFrame(self, fg_color="transparent")
-        details_frame.pack(pady=15, padx=30, fill="x")
+        details_frame.pack(pady=12, padx=30, fill="x")
 
         self._add_row(details_frame, "Працівник:", name)
         self._add_row(details_frame, "Статус:", status)
         self._add_row(details_frame, "Час:", time)
 
-        # --- Кнопка "ОК" ---
+        # OK button pinned to the bottom edge
         ctk.CTkButton(
             self,
             text="ОК",
-            width=140,
+            width=150,
             height=38,
             corner_radius=8,
             fg_color="#1f7a3d",
             hover_color="#155c2d",
             command=self.destroy,
-        ).pack(pady=(10, 20))
+        ).pack(side="bottom", pady=(0, 18))
 
-        # Центруємо вікно відносно батька
         self._center_on_parent(parent)
+        self.wait_visibility()
+        self.grab_set()
 
     def _add_row(self, parent, label: str, value: str):
-        """Один рядок "Підпис: значення"."""
+        """One 'Label: value' row."""
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", pady=3)
 
@@ -94,7 +91,7 @@ class SuccessDialog(ctk.CTkToplevel):
         ).pack(side="left")
 
     def _center_on_parent(self, parent):
-        """Розміщує діалог по центру батьківського вікна."""
+        """Center the dialog relative to the parent window."""
         self.update_idletasks()
         pw, ph = parent.winfo_width(), parent.winfo_height()
         px, py = parent.winfo_x(), parent.winfo_y()

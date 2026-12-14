@@ -1,6 +1,6 @@
 """
-Модальне вікно помилки.
-Показується, якщо картка невідома або незареєстрована.
+Modal error dialog.
+Shown when a card is unknown or not registered.
 """
 
 import customtkinter as ctk
@@ -8,9 +8,9 @@ import customtkinter as ctk
 
 class ErrorDialog(ctk.CTkToplevel):
     """
-    Діалог помилки.
+    Error dialog.
 
-    Використання:
+    Usage:
         ErrorDialog(parent=app, message="Невідома або незареєстрована картка.")
     """
 
@@ -18,22 +18,20 @@ class ErrorDialog(ctk.CTkToplevel):
         super().__init__(parent)
 
         self.title("Помилка")
-        self.geometry("420x300")
+        self.geometry("420x280")
         self.resizable(False, False)
 
         self.transient(parent)
-        self.grab_set()
-
         self.configure(fg_color="#fdf3f3")
 
-        # --- Іконка ---
+        # Icon
         ctk.CTkLabel(
             self,
             text="❌",
-            font=ctk.CTkFont(size=56),
-        ).pack(pady=(25, 10))
+            font=ctk.CTkFont(size=54),
+        ).pack(pady=(20, 6))
 
-        # --- Заголовок ---
+        # Title
         ctk.CTkLabel(
             self,
             text="Помилка",
@@ -41,7 +39,7 @@ class ErrorDialog(ctk.CTkToplevel):
             text_color="#b3261e",
         ).pack()
 
-        # --- Повідомлення ---
+        # Message text
         ctk.CTkLabel(
             self,
             text=message,
@@ -49,21 +47,23 @@ class ErrorDialog(ctk.CTkToplevel):
             text_color="#444444",
             wraplength=340,
             justify="center",
-        ).pack(pady=(10, 20), padx=30)
+        ).pack(pady=(8, 10), padx=30)
 
-        # --- Кнопка "ОК" ---
+        # OK button pinned to the bottom edge
         ctk.CTkButton(
             self,
             text="ОК",
-            width=140,
+            width=150,
             height=38,
             corner_radius=8,
             fg_color="#b3261e",
             hover_color="#8f1d16",
             command=self.destroy,
-        ).pack(pady=(0, 20))
+        ).pack(side="bottom", pady=(0, 18))
 
         self._center_on_parent(parent)
+        self.wait_visibility()
+        self.grab_set()
 
     def _center_on_parent(self, parent):
         self.update_idletasks()

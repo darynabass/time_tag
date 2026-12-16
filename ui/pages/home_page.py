@@ -1,6 +1,6 @@
 """
-Головний екран: очікування картки + останні події.
-SCRUM-6 (реєстрація приходу/виходу) та SCRUM-11 (контроль запізнень/раннього виходу).
+Main screen: waiting for a card + recent events.
+SCRUM-6 (check-in/check-out registration) and SCRUM-11 (late arrival / early leave control).
 """
 
 import customtkinter as ctk
@@ -14,7 +14,7 @@ from ui.dialogs.simulate_scan_dialog import SimulateScanDialog
 
 
 class HomePage(ctk.CTkFrame):
-    """Центральна зона: очікування картки + список останніх подій."""
+    """Central area: waiting for a card + recent events list."""
 
     def __init__(self, master, rfid_controller):
         super().__init__(master, corner_radius=0, fg_color="white")
@@ -28,14 +28,14 @@ class HomePage(ctk.CTkFrame):
         self._build_ui()
 
     def _load_events(self):
-        """Останні події з БД (SCRUM-6)."""
+        """Load recent events from the database (SCRUM-6)."""
         try:
             return self._attendance.get_recent_events(limit=5)
         except AttendanceError:
             return []
 
     def _build_ui(self):
-        """Дві колонки: ліворуч — очікування, праворуч — статус + події."""
+        """Two columns: left — waiting area, right — status + events."""
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -94,7 +94,7 @@ class HomePage(ctk.CTkFrame):
         self._render_events()
 
     def _render_events(self):
-        """Перемальовує список останніх подій."""
+        """Redraw the recent events list."""
         for w in self.events_list.winfo_children():
             w.destroy()
 
@@ -121,7 +121,7 @@ class HomePage(ctk.CTkFrame):
             ErrorDialog(parent=root, message=str(error))
             return
 
-        # Якщо це вихід — показуємо підтвердження
+        # If this is a check-out — show confirmation dialog
         if result.get("event") == "Вихід":
             ConfirmCheckoutDialog(
                 parent=root,
@@ -133,7 +133,7 @@ class HomePage(ctk.CTkFrame):
         self._finish_event(result)
 
     def _finish_event(self, result):
-        """Показує успішне вікно й оновлює список подій."""
+        """Show the success dialog and update the events list."""
         self._events = self._load_events()
         self._render_events()
 
@@ -145,7 +145,7 @@ class HomePage(ctk.CTkFrame):
         )
 
     def _finish_checkout(self, result):
-        """Викликається після підтвердження виходу."""
+        """Called after the check-out is confirmed."""
         self._finish_event(result)
 
     def _on_simulate_scan(self):
@@ -156,7 +156,7 @@ class HomePage(ctk.CTkFrame):
             self._process_uid(uid.strip())
 
     def on_show(self):
-        """Запускає RFID-зчитувач при відкритті головної сторінки."""
+        """Start the RFID reader when the home page is opened."""
         self._events = self._load_events()
         self._render_events()
         try:
@@ -168,14 +168,14 @@ class HomePage(ctk.CTkFrame):
             print(f"[RFID] {error}")
 
     def on_hide(self):
-        """Зупиняє RFID-зчитувач при переході на іншу сторінку."""
+        """Stop the RFID reader when leaving the page."""
         if self._poll_job is not None:
             self.after_cancel(self._poll_job)
             self._poll_job = None
         self.rfid_controller.stop()
 
     def _poll_card(self):
-        """Перевіряє наявність нової RFID-картки."""
+        """Check for a new RFID card."""
         uid = self.rfid_controller.get_card()
         if uid:
             self._process_uid(uid)

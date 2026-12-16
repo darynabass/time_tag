@@ -1,5 +1,5 @@
 """
-Ліва бічна панель з навігацією та годинником.
+Left sidebar with navigation and clock.
 """
 
 import customtkinter as ctk
@@ -7,16 +7,16 @@ from datetime import datetime
 
 
 class Sidebar(ctk.CTkFrame):
-    """Бічна панель: логотип, кнопки навігації, годинник."""
+    """Sidebar: logo, navigation buttons, clock."""
 
     def __init__(self, master, on_navigate=None):
         super().__init__(master, width=220, corner_radius=0, fg_color="#1f2a44")
         self.on_navigate = on_navigate
 
-        # Притискаємо годинник донизу
+        # Push the clock to the bottom
         self.grid_rowconfigure(10, weight=1)
 
-        # --- Логотип ---
+        # --- Logo ---
         ctk.CTkLabel(
             self,
             text="⏱ FokusFlow",
@@ -24,7 +24,7 @@ class Sidebar(ctk.CTkFrame):
             text_color="white",
         ).grid(row=0, column=0, padx=20, pady=(20, 25), sticky="w")
 
-        # --- Кнопки навігації ---
+        # --- Navigation buttons ---
         nav_items = [
             ("🏠  Головна", "home"),
             ("📊  Звіти", "reports"),
@@ -43,7 +43,7 @@ class Sidebar(ctk.CTkFrame):
                 command=lambda k=key: self._handle_click(k),
             ).grid(row=i, column=0, padx=12, pady=4, sticky="ew")
 
-        # --- Годинник ---
+        # --- Clock ---
         self.clock_label = ctk.CTkLabel(
             self,
             text="",

@@ -1,6 +1,6 @@
 """
-Головне вікно застосунку.
-Складається з Sidebar (ліворуч) + центральна зона зі сторінками (праворуч).
+Main application window.
+Consists of Sidebar (left) + central area with pages (right).
 """
 
 import customtkinter as ctk
@@ -14,7 +14,7 @@ from services.controllers.rfid_controller import RFIDController
 
 
 class MainWindow(ctk.CTk):
-    """Головне вікно програми."""
+    """Main application window."""
 
     def __init__(self):
         super().__init__()
@@ -30,19 +30,19 @@ class MainWindow(ctk.CTk):
         self.rfid_controller = RFIDController()
         self.current_page = None
 
-        # --- Ліва панель ---
+        # --- Left sidebar ---
         self.sidebar = Sidebar(self, on_navigate=self._on_navigate)
         self.sidebar.grid(row=0, column=0, sticky="nsw")
 
-        # --- Центральна зона ---
+        # --- Central area ---
         self.content = ctk.CTkFrame(self, corner_radius=0, fg_color="white")
         self.content.grid(row=0, column=1, sticky="nsew")
         self.content.grid_rowconfigure(0, weight=1)
         self.content.grid_columnconfigure(0, weight=1)
 
-        # --- Створюємо всі сторінки один раз ---
-        # Усі вони лежать в одній комірці (0,0) одна на одній.
-        # Показ потрібної — через tkraise().
+        # --- Create all pages once ---
+        # They all occupy cell (0,0) stacked on top of each other.
+        # Show the required one via tkraise().
         self.pages = {
             "home": HomePage(self.content, self.rfid_controller),
             "reports": ReportsPage(self.content),
@@ -51,23 +51,23 @@ class MainWindow(ctk.CTk):
         for page in self.pages.values():
             page.grid(row=0, column=0, sticky="nsew")
 
-        # За замовчуванням — головна
+        # Home page by default
         self._show_page("home")
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ------------------------------------------------------------------
-    #  Навігація
+    #  Navigation
     # ------------------------------------------------------------------
     def _on_navigate(self, key: str):
-        """Викликається з sidebar при кліку на кнопку."""
+        """Called by the sidebar when a navigation button is clicked."""
         if key in self.pages:
             self._show_page(key)
         else:
             print(f"[nav] Невідома сторінка: {key}")
 
     def _show_page(self, key: str):
-        """Піднімає потрібну сторінку на передній план."""
+        """Raise the requested page to the front."""
 
         if self.current_page is not None:
             on_hide = getattr(self.current_page, "on_hide", None)
@@ -85,7 +85,7 @@ class MainWindow(ctk.CTk):
         print(f"[nav] Показано сторінку: {key}")
 
     def _on_close(self):
-        """Зупиняє RFID-зчитувач перед закриттям програми."""
+        """Stop the RFID reader before closing the application."""
 
         if self.current_page is not None:
             on_hide = getattr(self.current_page, "on_hide", None)

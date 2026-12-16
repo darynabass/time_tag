@@ -1,6 +1,6 @@
 """
-Діалог підтвердження виходу з роботи.
-Показується, коли працівник сканує картку на вихід раніше 18:00.
+Checkout confirmation dialog.
+Shown when an employee scans a card to check out before 18:00.
 """
 
 import customtkinter as ctk
@@ -8,9 +8,9 @@ import customtkinter as ctk
 
 class ConfirmCheckoutDialog(ctk.CTkToplevel):
     """
-    Модальне вікно підтвердження виходу.
+    Modal checkout confirmation window.
 
-    Використання:
+    Usage:
         ConfirmCheckoutDialog(
             parent=app,
             name="Іваненко О.С.",
@@ -27,17 +27,16 @@ class ConfirmCheckoutDialog(ctk.CTkToplevel):
         self.resizable(False, False)
 
         self.transient(parent)
-        self.grab_set()
         self.configure(fg_color="#fff8e1")
 
-        # --- Іконка ---
+        # --- Icon ---
         ctk.CTkLabel(
             self,
             text="⏰",
             font=ctk.CTkFont(size=52),
         ).pack(pady=(22, 8))
 
-        # --- Заголовок ---
+        # --- Title ---
         ctk.CTkLabel(
             self,
             text="Підтвердити вихід з роботи?",
@@ -45,7 +44,7 @@ class ConfirmCheckoutDialog(ctk.CTkToplevel):
             text_color="#1f2a44",
         ).pack()
 
-        # --- Деталі ---
+        # --- Details ---
         ctk.CTkLabel(
             self,
             text=f"{name}\nВи виходите раніше 18:00.",
@@ -54,7 +53,7 @@ class ConfirmCheckoutDialog(ctk.CTkToplevel):
             justify="center",
         ).pack(pady=(8, 4))
 
-        # --- Кнопки (притиснуті до низу) ---
+        # --- Buttons pinned to the bottom ---
         buttons = ctk.CTkFrame(self, fg_color="transparent")
         buttons.pack(side="bottom", fill="x", padx=30, pady=(10, 20))
 
@@ -80,14 +79,17 @@ class ConfirmCheckoutDialog(ctk.CTkToplevel):
         ).pack(side="right")
 
         self._center_on_parent(parent)
+        self.wait_visibility()
+        self.grab_set()
 
     def _confirm(self):
-        """Закриває діалог і викликає callback підтвердження."""
+        """Close the dialog and invoke the confirmation callback."""
         self.destroy()
         if callable(self._on_confirm):
             self._on_confirm()
 
     def _center_on_parent(self, parent):
+        """Center the dialog relative to the parent window."""
         self.update_idletasks()
         pw, ph = parent.winfo_width(), parent.winfo_height()
         px, py = parent.winfo_x(), parent.winfo_y()

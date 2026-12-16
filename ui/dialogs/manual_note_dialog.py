@@ -249,16 +249,16 @@ class ManualNoteDialog(ctk.CTkToplevel):
         self._selected_date: date | None = None
 
         self.title("Ручна відмітка")
-        self.geometry("480x400")
+        self.geometry("480x460")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
         self.configure(fg_color="#ffffff")
 
-        # Header
+        # Header (no broken emoji icon)
         ctk.CTkLabel(
             self,
-            text="🔁  Ручна відмітка",
+            text="Ручна відмітка",
             font=ctk.CTkFont(size=18, weight="bold"),
             text_color="#1f2a44",
         ).pack(anchor="w", padx=30, pady=(22, 16))
@@ -295,10 +295,10 @@ class ManualNoteDialog(ctk.CTkToplevel):
         dt_row = ctk.CTkFrame(self, fg_color="transparent")
         dt_row.pack(padx=30, fill="x")
 
-        # Date selector button (looks like an input with a calendar icon)
+        # Date selector button
         self._date_button = ctk.CTkButton(
             dt_row,
-            text="📅   Оберіть дату",
+            text="Оберіть дату",
             width=230,
             height=38,
             corner_radius=8,
@@ -352,18 +352,9 @@ class ManualNoteDialog(ctk.CTkToplevel):
         )
         self._event_segment.pack(fill="x", padx=30)
 
-        # Inline validation message right above the buttons
-        self._error_label = ctk.CTkLabel(
-            self,
-            text="",
-            font=ctk.CTkFont(size=12),
-            text_color="#b3261e",
-        )
-        self._error_label.pack(side="bottom", pady=(0, 6))
-
-        # Bottom action buttons (packed first to stay at the very bottom)
+        # Bottom action buttons (packed first to stay at the bottom)
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(side="bottom", fill="x", padx=30, pady=(0, 16))
+        buttons.pack(side="bottom", fill="x", padx=30, pady=(8, 16))
 
         ctk.CTkButton(
             buttons,
@@ -386,14 +377,27 @@ class ManualNoteDialog(ctk.CTkToplevel):
             command=self._on_confirm,
         ).pack(side="right")
 
-        # Inline validation message right above the buttons
+        # Hint immediately above the buttons
+        self._hint_label = ctk.CTkLabel(
+            self,
+            text="Програма автоматично визначить, чи це прихід чи вихід,\n"
+                 "залежно від останнього запису працівника.",
+            font=ctk.CTkFont(size=11),
+            text_color="#667085",
+            justify="center",
+        )
+        self._hint_label.pack(side="bottom", pady=(0, 6))
+
+        # Validation message above the hint
         self._error_label = ctk.CTkLabel(
             self,
             text="",
             font=ctk.CTkFont(size=12),
             text_color="#b3261e",
         )
-        self._error_label.pack(side="bottom", pady=(0, 6))
+        self._error_label.pack(side="bottom", pady=(0, 2))
+
+        self._center_on_parent(parent)
 
     def _open_calendar(self):
         """Open styled calendar popup."""
@@ -401,7 +405,7 @@ class ManualNoteDialog(ctk.CTkToplevel):
 
     def _on_date_selected(self, chosen: date):
         self._selected_date = chosen
-        self._date_button.configure(text=f"📅   {chosen.strftime('%d.%m.%Y')}")
+        self._date_button.configure(text=chosen.strftime("%d.%m.%Y"))
         self._error_label.configure(text="")
 
     def _on_confirm(self):

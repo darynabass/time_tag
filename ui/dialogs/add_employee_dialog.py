@@ -239,6 +239,15 @@ class AddEmployeeDialog(ctk.CTkToplevel):
         uid = self._card_uid or (
             self._uid_entry.get().strip() if TEST_MODE else ""
         )
+        # Save is allowed only when both a name and a card are present (item 2).
+        if not name:
+            self._error_label.configure(text="Вкажіть ПІБ працівника.")
+            return
+        if not uid:
+            self._error_label.configure(
+                text="Вкажіть UID картки: піднесіть картку або введіть вручну."
+            )
+            return
         # Map Ukrainian UI label to internal role value
         role = "admin" if self._role_menu.get() == "Адмін" else "employee"
 

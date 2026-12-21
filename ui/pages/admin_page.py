@@ -326,12 +326,23 @@ class AdminPage(ctk.CTkFrame):
             self._start_rfid_polling()
 
     def on_hide(self):
-        """Stops card polling when the user leaves the page."""
+        """Stop polling and auto-logout when leaving the admin page (item 7)."""
         if self._poll_job is not None:
             self.after_cancel(self._poll_job)
             self._poll_job = None
 
         self.rfid_controller.stop()
+
+        if self._is_authorized:
+            self._logout_silent()
+
+    def _logout_silent(self):
+        """Reset the session without restarting card polling (used on hide)."""
+        self._admin = None
+        self._is_authorized = False
+        self._admin_label.configure(text="")
+        self._panel_view.grid_forget()
+        self._login_view.grid(row=0, column=0, sticky="nsew")
 
     def _start_rfid_polling(self):
         """Starts the RFID reader and card polling loop."""
@@ -533,6 +544,14 @@ class AdminPage(ctk.CTkFrame):
                 "Оберіть працівника в таблиці.",
             )
             return
+        # Block deleting the admin account that owns the active session (item 5).
+        if self._admin is not None and emp["id"] == self._admin["id"]:
+            ErrorDialog(
+                self._get_parent_window(),
+                "Не можна видалити акаунт адміністратора, "
+                "у якому зараз активна сесія.",
+            )
+            return
         dialog = DeleteEmployeeDialog(self._get_parent_window(), emp)
         self.wait_window(dialog)
         self._load_employees_table()
@@ -545,8 +564,10 @@ class AdminPage(ctk.CTkFrame):
                 "Оберіть працівника в таблиці.",
             )
             return
-        ManualNoteDialog(
+        dialog = ManualNoteDialog(
             self._get_parent_window(),
             employee_id=emp["id"],
             employee_name=emp["full_name"],
         )
+        self.wait_window(dialog)
+        self._load_employees_table()

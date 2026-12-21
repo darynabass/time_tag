@@ -21,6 +21,7 @@ class HomePage(ctk.CTkFrame):
 
         self.rfid_controller = rfid_controller
         self._poll_job = None
+        self._auto_checkout_job = None
 
         self._attendance = AttendanceService()
         self._events = self._load_events()
@@ -114,22 +115,33 @@ class HomePage(ctk.CTkFrame):
                          text_color=color).pack(side="right", padx=(0, 12))
 
     def _process_uid(self, uid):
+        """Preview the scan; ask confirmation BEFORE an early check-out write."""
+        root = self.winfo_toplevel()
+        try:
+            preview = self._attendance.preview_card(uid)
+        except AttendanceError as error:
+            ErrorDialog(parent=root, message=str(error))
+            return
+
+        # Early check-out must be confirmed before it is written (item 1).
+        if preview.get("needs_confirmation"):
+            ConfirmCheckoutDialog(
+                parent=root,
+                name=preview["name"],
+                on_confirm=lambda: self._commit_scan(uid),
+            )
+            return
+
+        self._commit_scan(uid)
+
+    def _commit_scan(self, uid):
+        """Write the scan to the DB and show the result."""
         root = self.winfo_toplevel()
         try:
             result = self._attendance.process_card(uid)
         except AttendanceError as error:
             ErrorDialog(parent=root, message=str(error))
             return
-
-        # If this is a check-out — show confirmation dialog
-        if result.get("event") == "Вихід":
-            ConfirmCheckoutDialog(
-                parent=root,
-                name=result["name"],
-                on_confirm=lambda: self._finish_checkout(result),
-            )
-            return
-
         self._finish_event(result)
 
     def _finish_event(self, result):
@@ -144,9 +156,16 @@ class HomePage(ctk.CTkFrame):
             time=result["time"],
         )
 
-    def _finish_checkout(self, result):
-        """Called after the check-out is confirmed."""
-        self._finish_event(result)
+    def _run_auto_checkout(self):
+        """Close forgotten open records at end of day; reschedule (item 1)."""
+        try:
+            closed = self._attendance.auto_checkout_open_records()
+        except AttendanceError:
+            closed = []
+        if closed:
+            self._events = self._load_events()
+            self._render_events()
+        self._auto_checkout_job = self.after(60000, self._run_auto_checkout)
 
     def _on_simulate_scan(self):
         """Manual UID entry — real registration without a physical reader."""
@@ -156,9 +175,10 @@ class HomePage(ctk.CTkFrame):
             self._process_uid(uid.strip())
 
     def on_show(self):
-        """Start the RFID reader when the home page is opened."""
+        """Start the RFID reader and the auto-checkout timer on page open."""
         self._events = self._load_events()
         self._render_events()
+        self._run_auto_checkout()
         try:
             self.rfid_controller.start()
             self._poll_card()
@@ -168,10 +188,13 @@ class HomePage(ctk.CTkFrame):
             print(f"[RFID] {error}")
 
     def on_hide(self):
-        """Stop the RFID reader when leaving the page."""
+        """Stop the RFID reader and the auto-checkout timer on page leave."""
         if self._poll_job is not None:
             self.after_cancel(self._poll_job)
             self._poll_job = None
+        if self._auto_checkout_job is not None:
+            self.after_cancel(self._auto_checkout_job)
+            self._auto_checkout_job = None
         self.rfid_controller.stop()
 
     def _poll_card(self):

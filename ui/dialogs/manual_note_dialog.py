@@ -1,14 +1,17 @@
 """
 Manual note dialog (admin only).
 Employee is selected in the admin table; this dialog only displays the name.
+The event type is determined automatically and cannot be changed (item 6).
 """
 
 from __future__ import annotations
 
 import calendar
-from datetime import date
+from datetime import date, datetime, time as dtime
 
 import customtkinter as ctk
+
+from services.attendance import AttendanceError, AttendanceService
 
 
 class TimeSpinner(ctk.CTkFrame):
@@ -90,7 +93,7 @@ class TimeSpinner(ctk.CTkFrame):
 
 
 class CalendarPopup(ctk.CTkToplevel):
-    """Clean modal calendar popup for date selection."""
+    """Clean modal calendar popup for date selection (future days disabled)."""
 
     MONTHS_UK = (
         "", "Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень",
@@ -199,8 +202,13 @@ class CalendarPopup(ctk.CTkToplevel):
                 current = date(self._year, self._month, day)
                 is_selected = self._selected == current
                 is_today = current == today
+                is_future = current > today
 
-                if is_selected:
+                if is_future:
+                    fg_color = "#f2f2f2"
+                    hover_color = "#f2f2f2"
+                    text_color = "#b8b8b8"
+                elif is_selected:
                     fg_color = "#3B8ED0"
                     hover_color = "#367BC0"
                     text_color = "#ffffff"
@@ -223,7 +231,8 @@ class CalendarPopup(ctk.CTkToplevel):
                     hover_color=hover_color,
                     text_color=text_color,
                     font=ctk.CTkFont(size=12, weight="bold" if is_selected else "normal"),
-                    command=lambda d=day: self._choose(d),
+                    state="disabled" if is_future else "normal",
+                    command=None if is_future else lambda d=day: self._choose(d),
                 ).grid(row=row, column=col, padx=2, pady=2)
 
     def _choose(self, day: int):
@@ -240,13 +249,16 @@ class CalendarPopup(ctk.CTkToplevel):
 
 
 class ManualNoteDialog(ctk.CTkToplevel):
-    """Modal window for a manual check-in / check-out note."""
+    """Modal window for a manual check-in / check-out note (item 6)."""
 
     def __init__(self, parent, employee_id: int, employee_name: str):
         super().__init__(parent)
         self._employee_id = employee_id
         self._employee_name = employee_name
-        self._selected_date: date | None = None
+
+        # Pre-fill today's date and the current time (item 6).
+        now = datetime.now()
+        self._selected_date: date | None = now.date()
 
         self.title("Ручна відмітка")
         self.geometry("480x460")
@@ -295,10 +307,10 @@ class ManualNoteDialog(ctk.CTkToplevel):
         dt_row = ctk.CTkFrame(self, fg_color="transparent")
         dt_row.pack(padx=30, fill="x")
 
-        # Date selector button
+        # Date selector button (pre-filled with today)
         self._date_button = ctk.CTkButton(
             dt_row,
-            text="Оберіть дату",
+            text=now.strftime("%d.%m.%Y"),
             width=230,
             height=38,
             corner_radius=8,
@@ -311,11 +323,11 @@ class ManualNoteDialog(ctk.CTkToplevel):
         )
         self._date_button.pack(side="left")
 
-        # Time spinners
+        # Time spinners (pre-filled with the current time)
         time_frame = ctk.CTkFrame(dt_row, fg_color="transparent")
         time_frame.pack(side="right")
 
-        self._hour_spin = TimeSpinner(time_frame, 0, 23, default=0)
+        self._hour_spin = TimeSpinner(time_frame, 0, 23, default=now.hour)
         self._hour_spin.pack(side="left")
 
         ctk.CTkLabel(
@@ -325,10 +337,10 @@ class ManualNoteDialog(ctk.CTkToplevel):
             text_color="#1f2a44",
         ).pack(side="left", padx=4)
 
-        self._minute_spin = TimeSpinner(time_frame, 0, 59, default=0)
+        self._minute_spin = TimeSpinner(time_frame, 0, 59, default=now.minute)
         self._minute_spin.pack(side="left")
 
-        # Event type
+        # Event type (automatic + fixed, not editable)
         ctk.CTkLabel(
             self,
             text="Тип події",
@@ -349,6 +361,7 @@ class ManualNoteDialog(ctk.CTkToplevel):
             unselected_color="#e1e7f0",
             unselected_hover_color="#d0d8e5",
             text_color="#1f2a44",
+            state="disabled",
         )
         self._event_segment.pack(fill="x", padx=30)
 
@@ -368,14 +381,15 @@ class ManualNoteDialog(ctk.CTkToplevel):
             command=self.destroy,
         ).pack(side="left")
 
-        ctk.CTkButton(
+        self._confirm_button = ctk.CTkButton(
             buttons,
             text="Підтвердити",
             width=200,
             height=40,
             corner_radius=8,
             command=self._on_confirm,
-        ).pack(side="right")
+        )
+        self._confirm_button.pack(side="right")
 
         # Hint immediately above the buttons
         self._hint_label = ctk.CTkLabel(
@@ -398,6 +412,23 @@ class ManualNoteDialog(ctk.CTkToplevel):
         self._error_label.pack(side="bottom", pady=(0, 2))
 
         self._center_on_parent(parent)
+        self._refresh_event_type()
+
+    def _refresh_event_type(self):
+        """Show the automatic, fixed event type for the selected date."""
+        if self._selected_date is None:
+            return
+        try:
+            event = AttendanceService().peek_manual_event(
+                self._employee_id, self._selected_date
+            )
+        except AttendanceError as error:
+            self._error_label.configure(text=str(error))
+            self._confirm_button.configure(state="disabled")
+            return
+        self._error_label.configure(text="")
+        self._confirm_button.configure(state="normal")
+        self._event_segment.set(event)
 
     def _open_calendar(self):
         """Open styled calendar popup."""
@@ -406,21 +437,26 @@ class ManualNoteDialog(ctk.CTkToplevel):
     def _on_date_selected(self, chosen: date):
         self._selected_date = chosen
         self._date_button.configure(text=chosen.strftime("%d.%m.%Y"))
-        self._error_label.configure(text="")
+        self._refresh_event_type()
 
     def _on_confirm(self):
         if self._selected_date is None:
             self._error_label.configure(text="Оберіть дату.")
             return
 
-        date_text = self._selected_date.strftime("%d.%m.%Y")
-        time_text = f"{self._hour_spin.get()}:{self._minute_spin.get()}"
-
-        print(
-            f"[manual] emp_id={self._employee_id}, "
-            f"date={date_text}, time={time_text}, "
-            f"event={self._event_var.get()}"
+        when = datetime.combine(
+            self._selected_date,
+            dtime(int(self._hour_spin.get()), int(self._minute_spin.get())),
         )
+        if when > datetime.now():
+            self._error_label.configure(text="Не можна обрати час у майбутньому.")
+            return
+
+        try:
+            AttendanceService().manual_note(self._employee_id, when)
+        except AttendanceError as error:
+            self._error_label.configure(text=str(error))
+            return
         self.destroy()
 
     def _center_on_parent(self, parent):

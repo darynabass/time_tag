@@ -1,7 +1,7 @@
 """SCRUM-5: employee registry for the existing TimeTag SQLite schema.
 
 No table creation, schema migration, or writes to attendance records.
-Designed for use by the group's GUI and the separate ``scrum5.cli`` tool.
+Designed for use by the group's GUI and the separate ``services.cli`` tool.
 """
 
 from __future__ import annotations
@@ -27,12 +27,15 @@ STATUSES = ("active", "inactive")
 def _name(value: str) -> str:
     if not isinstance(value, str):
         raise EmployeeError("ПІБ працівника повинно бути текстом.")
-    # Preserve Cyrillic and meaningful punctuation; normalize repeated spaces.
+    # Reject control characters early; normalize repeated spaces below.
     if any(ord(char) < 32 and char not in "\t\r\n" for char in value):
         raise EmployeeError("ПІБ містить недопустимі символи.")
     result = " ".join(value.split())
     if not 2 <= len(result) <= 120:
         raise EmployeeError("ПІБ повинно містити від 2 до 120 символів.")
+    # Names may contain only letters, spaces, apostrophes, dots and hyphens.
+    if not all(ch.isalpha() or ch in " '’.-" for ch in result):
+        raise EmployeeError("ПІБ може містити лише літери, апострофи, точки, дефіс і пробіли.")
     return result
 
 
@@ -124,7 +127,7 @@ class EmployeeService:
         with self._connection() as conn:
             return self._details(conn, _id(employee_id))
 
-    def list_employees(self, search: str = "", include_inactive: bool = True) -> list[dict]:
+    def list_employees(self, search: str = "", include_inactive: bool = False) -> list[dict]:
         if not isinstance(search, str):
             raise EmployeeError("Пошуковий запит повинен бути текстом.")
         with self._connection() as conn:
@@ -141,27 +144,59 @@ class EmployeeService:
                   if (include_inactive or row["status"] == "active")
                   and (needle in row["full_name"].casefold()
                        or (needle and needle in str(row["id"]))) ]
-        return sorted(result, key=lambda emp: (emp["status"] != "active",
-                                                emp["full_name"].casefold(), emp["id"]))
+        # Admin table requires stable ordering by ID; inactive hidden by default.
+        return sorted(result, key=lambda emp: emp["id"])
+
+    @staticmethod
+    def _bind_card(conn: sqlite3.Connection, employee_id: int, uid: str) -> None:
+        """Bind a card to an employee, reusing inactive cards (backlog item 8).
+
+        A card counts as occupied only while it is active AND bound to an
+        active employee. Inactive cards (or cards of deactivated employees)
+        are free and can be re-activated for a new owner.
+        """
+        existing = conn.execute(
+            """
+            SELECT t.employee_id, t.status AS card_status, e.status AS emp_status
+              FROM rfid_tags AS t
+              JOIN employees AS e ON e.id = t.employee_id
+             WHERE t.card_uid = ?
+            """,
+            (uid,),
+        ).fetchone()
+        if (existing is not None
+                and existing["card_status"] == "active"
+                and existing["emp_status"] == "active"
+                and existing["employee_id"] != employee_id):
+            raise EmployeeError("Цей UID картки вже зареєстрований за активним працівником.")
+        # Keep previous cards of this employee for history, but deactivate them.
+        conn.execute("UPDATE rfid_tags SET status='inactive' WHERE employee_id=?",
+                     (employee_id,))
+        if existing is not None:
+            conn.execute(
+                "UPDATE rfid_tags SET employee_id=?, status='active' WHERE card_uid=?",
+                (employee_id, uid),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO rfid_tags (employee_id, card_uid) VALUES (?, ?)",
+                (employee_id, uid),
+            )
 
     def add_employee(self, full_name: str, card_uid: str | None = None,
                      role: str = "employee") -> int:
         name = _name(full_name)
         role = _role(role)
-        uid = _uid(card_uid) if card_uid is not None and card_uid != "" else None
+        # A new employee must have both a name and a card (backlog item 2).
+        if card_uid is None or not str(card_uid).strip():
+            raise EmployeeError("Вкажіть UID картки для нового працівника.")
+        uid = _uid(card_uid)
         with self._connection() as conn:
             cursor = conn.execute(
                 "INSERT INTO employees (full_name, role) VALUES (?, ?)", (name, role)
             )
             employee_id = cursor.lastrowid
-            if uid is not None:
-                try:
-                    conn.execute(
-                        "INSERT INTO rfid_tags (employee_id, card_uid) VALUES (?, ?)",
-                        (employee_id, uid),
-                    )
-                except sqlite3.IntegrityError as exc:
-                    raise EmployeeError("Цей UID картки вже зареєстрований.") from exc
+            self._bind_card(conn, employee_id, uid)
             return employee_id
 
     def edit_employee(self, employee_id: int, full_name: str | None = None,
@@ -198,30 +233,14 @@ class EmployeeService:
             return self._details(conn, employee_id)
 
     def assign_card(self, employee_id: int, card_uid: str) -> dict:
-        """Associate one active card; keep old card rows for history/auditing."""
+        """Associate one active card; inactive cards can be re-bound (item 8)."""
         employee_id = _id(employee_id)
         uid = _uid(card_uid)
         with self._connection() as conn:
             employee = self._get(conn, employee_id)
             if employee["status"] != "active":
                 raise EmployeeError("Не можна видати картку неактивному працівнику.")
-            existing = conn.execute(
-                "SELECT employee_id FROM rfid_tags WHERE card_uid=?", (uid,)
-            ).fetchone()
-            if existing is not None and existing["employee_id"] != employee_id:
-                raise EmployeeError("Картка вже належить іншому працівнику.")
-            conn.execute("UPDATE rfid_tags SET status='inactive' WHERE employee_id=?",
-                         (employee_id,))
-            if existing is not None:
-                conn.execute("UPDATE rfid_tags SET status='active' WHERE card_uid=?", (uid,))
-            else:
-                try:
-                    conn.execute(
-                        "INSERT INTO rfid_tags (employee_id, card_uid) VALUES (?, ?)",
-                        (employee_id, uid),
-                    )
-                except sqlite3.IntegrityError as exc:
-                    raise EmployeeError("Цей UID картки вже зареєстрований.") from exc
+            self._bind_card(conn, employee_id, uid)
             return self._details(conn, employee_id)
 
     def unbind_cards(self, employee_id: int) -> dict:
